@@ -1,0 +1,138 @@
+name: Record project walkthroughs
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/capture.yml']
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ahmadsaif24/complaint-management-system
+          ref: ba869dff83a4fba46c712a55d2bd47f2239cd075
+          path: hub
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ahmadsaif24/InterportCargo-FleetPro
+          ref: 41f7097cd096a1ca558c2d46b9f3f2faca001555
+          path: fleet
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: hub/frontend
+        env:
+          REACT_APP_DEMO: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          CI: 'false'
+      - run: pip install playwright pillow
+      - name: Capture browser steps with local data
+        shell: python
+        run: |
+          import io, threading, functools, shutil
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          from playwright.sync_api import sync_playwright
+          from PIL import Image,ImageDraw,ImageFont
+          class SPA(SimpleHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path.startswith('/complaints'): self.path='/index.html'
+                  super().do_GET()
+          for port,path in [(8177,'fleet/demo'),(8178,'hub/frontend/build')]:
+              server=ThreadingHTTPServer(('127.0.0.1',port),functools.partial(SPA,directory=path))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+          pw=sync_playwright().start()
+          browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+          p=browser.new_page(viewport={'width':1280,'height':900},reduced_motion='reduce')
+          p.set_default_timeout(8000)
+          p.on('pageerror',lambda e: print(str(e)))
+          frames=[]
+          def shot(label,target=None):
+              if target: target.scroll_into_view_if_needed()
+              p.wait_for_timeout(450)
+              im=Image.open(io.BytesIO(p.screenshot())).convert('RGB')
+              if target:
+                  a=target.bounding_box()
+                  x,y=a['x'],a['y']
+                  ImageDraw.Draw(im).rounded_rectangle((x-4,y-4,x+a['width']+4,y+a['height']+4),8,outline='#f05a28',width=4)
+              canvas=Image.new('RGB',(960,726),'#192329')
+              canvas.paste(im.resize((960,675),Image.Resampling.LANCZOS),(0,0))
+              d=ImageDraw.Draw(canvas)
+              font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',21)
+              d.text((18,687),f'{len(frames)+1:02}',font=font,fill='#ff9264')
+              d.text((68,687),label,font=font,fill='white')
+              frames.append(canvas.quantize(128))
+          def finish(name):
+              frames[0].save(name+'.gif',save_all=True,append_images=frames[1:],duration=2100,loop=0,optimize=True)
+              frames.clear()
+          def btn(text): return p.get_by_role('button',name=text,exact=True)
+          p.goto('http://127.0.0.1:8178/complaints')
+          add=btn('Add new complaint')
+          shot('Start a new complaint',add)
+          add.click()
+          p.get_by_placeholder('Subject',exact=True).fill('Study room projector will not start')
+          p.locator('form textarea').fill('The projector in study room 204 has no power.')
+          p.locator('form select').first.select_option(label='Facilities')
+          shot('Describe the issue and choose a category',btn('Submit'))
+          btn('Submit').click()
+          p.get_by_text('Study room projector will not start',exact=True).first.wait_for()
+          edit=p.locator('button[title="Edit"]').first
+          shot('Find the new complaint and open Edit',edit)
+          edit.click()
+          text=p.locator('form textarea')
+          assert 'projector' in text.input_value()
+          text.fill('Room 204 projector has no power. The wall switch is on and the cable is connected.')
+          shot('Add troubleshooting details',text)
+          shot('Save the updated complaint',btn('Save Changes'))
+          btn('Save Changes').click()
+          text.wait_for(state='hidden')
+          shot('Track the complaint by its reference number')
+          finish('complaint-hub')
+          p.goto('http://127.0.0.1:8177/#dashboard')
+          shot('Open the customer dashboard')
+          p.goto('http://127.0.0.1:8177/#new')
+          for field,value in [('SourceLocation','Lytton'),('DestinationLocation','Toowoomba'),('PackageNature','Pallets of floor tiles')]:
+              p.locator('#'+field).fill(value)
+          shot('Enter the route and cargo details',p.locator('#PackageNature'))
+          shot('Save a draft before confirming quantities',btn('Save Draft'))
+          btn('Save Draft').click()
+          p.wait_for_url('**/#dashboard')
+          shot('Return to the saved request')
+          p.goto('http://127.0.0.1:8177/#request/106')
+          count=p.locator('#NumberOfContainers')
+          count.fill('3')
+          shot('Update the order to three containers',count)
+          shot('Submit the quotation request',btn('Create Quotation Request'))
+          btn('Create Quotation Request').click()
+          p.wait_for_url('**/#dashboard')
+          shot('The request is ready for staff review')
+          finish('fleetpro')
+          browser.close()
+      - uses: actions/upload-artifact@v4
+        with:
+          name: walkthroughs
+          path: '*.gif'
+  publish:
+    needs: record
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: walkthroughs
+          path: previews
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add previews/complaint-hub.gif previews/fleetpro.gif
+          git diff --cached --quiet || git commit -m 'Refresh Complaint Hub and FleetPro walkthroughs'
+          git push origin HEAD:main
