@@ -124,10 +124,11 @@ footer{gap:16px;flex-wrap:wrap}
 .split .icon{position:absolute;right:-12px;top:-13px;box-shadow:0 0 0 3px #faf9f5}
 .card .copy{position:relative}
 .card .copy small{padding-right:35px;min-height:18px;display:flex;align-items:center}
-.card .copy .corner{position:absolute;top:16px;right:16px;background:white}
+.card .copy .corner{position:absolute;top:16px;right:16px;background:transparent;border:0}
+.card .copy .corner:hover{color:#a33411}
 .card .copy .corner:after{content:none}
 .card .corner .ico,.role .ico,.heading .ico,.split .ico{background:none;width:17px;height:17px;margin:0}
-.split .icon:hover,.role .icon:hover,.heading .icon:hover,.card .copy .corner:hover{background:#ffede3;color:#a33411;border-color:#cc5526}
+.split .icon:hover,.role .icon:hover,.heading .icon:hover{background:#ffede3;color:#a33411;border-color:#cc5526}
 @media(max-width:1120px){.card .copy .corner{top:11px;right:12px}}
 @media(max-width:760px){.split a:first-child{font-size:14px;padding:0 12px;gap:7px}
  .shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;padding:0}
