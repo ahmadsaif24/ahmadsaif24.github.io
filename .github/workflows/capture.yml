@@ -32,7 +32,7 @@ jobs:
           REACT_APP_DEMO: 'true'
           GENERATE_SOURCEMAP: 'false'
           CI: 'false'
-      - run: pip install playwright pillow
+      - run: pip install playwright pillow --break-system-packages
       - name: Capture browser steps with local data
         shell: python
         run: |
@@ -73,6 +73,8 @@ jobs:
               frames.clear()
           def btn(text): return p.get_by_role('button',name=text,exact=True)
           p.goto('http://127.0.0.1:8178/complaints')
+          p.wait_for_timeout(700)
+          print(p.locator('body').inner_text()[:600])
           add=btn('Add new complaint')
           shot('Start a new complaint',add)
           add.click()
@@ -81,7 +83,8 @@ jobs:
           p.locator('form select').first.select_option(label='Facilities')
           shot('Describe the issue and choose a category',btn('Submit'))
           btn('Submit').click()
-          p.get_by_text('Study room projector will not start',exact=True).first.wait_for()
+          p.get_by_text('Complaint submitted successfully!',exact=False).first.wait_for()
+          p.wait_for_timeout(500)
           edit=p.locator('button[title="Edit"]').first
           shot('Find the new complaint and open Edit',edit)
           edit.click()
