@@ -1,0 +1,39 @@
+name: Check résumé printing
+on:
+  push:
+    paths: [index.html, .github/workflows/print.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  print:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install playwright pymupdf
+      - name: Check A4, Letter and downloaded résumé
+        shell: python
+        run: |
+          import fitz, base64, shutil
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          def check(data, name):
+              doc = fitz.open(stream=data, filetype='pdf')
+              print(name, len(doc))
+              assert len(doc)==1
+              page = doc[0]
+              text = page.get_text()
+              assert 'Muhammad' in text and 'Available on request' in text
+              assert all(page.rect.contains(fitz.Rect(w[:4])) for w in page.get_text('words'))
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+              for width in [390, 1440]:
+                  p = browser.new_page(viewport={'width':width,'height':844}, is_mobile=width==390)
+                  p.goto(Path('index.html').resolve().as_uri()+'#experience-tab')
+                  check(base64.b64decode(p.locator('a[download]').get_attribute('href').split(',')[1]),'Download')
+                  for fmt in ['A4','Letter']:
+                      check(p.pdf(format=fmt),str(width)+' '+fmt)
+              browser.close()
