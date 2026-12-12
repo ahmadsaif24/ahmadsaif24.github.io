@@ -36,4 +36,19 @@ jobs:
                   check(base64.b64decode(p.locator('a[download]').get_attribute('href').split(',')[1]),'Download')
                   for fmt in ['A4','Letter']:
                       check(p.pdf(format=fmt),str(width)+' '+fmt)
+              for width in [320, 390, 768, 1024, 1440]:
+                  p = browser.new_page(viewport={'width':width,'height':844})
+                  p.goto(Path('index.html').resolve().as_uri())
+                  for anchor in ['home','projects-tab','experience-tab']:
+                      p.goto(Path('index.html').resolve().as_uri()+'#'+anchor)
+                      p.locator('#'+anchor).wait_for()
+                      assert p.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width,anchor)
+                  if p.locator('.tools').count():
+                      p.goto(Path('index.html').resolve().as_uri()+'#home')
+                      p.locator('.split').first.wait_for()
+                      assert p.evaluate("""Array.from(document.querySelectorAll('.split')).every(s=>s.firstElementChild.getBoundingClientRect().right < s.lastElementChild.getBoundingClientRect().left)""")
+                      p.goto(Path('index.html').resolve().as_uri()+'#project-fleetpro')
+                      p.locator('#project-fleetpro button[data-gif]').click()
+                      p.locator('#walkthrough[open]').wait_for(timeout=3000)
+                  p.close()
               browser.close()
