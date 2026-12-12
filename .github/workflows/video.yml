@@ -1,0 +1,180 @@
+name: Portfolio video
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/video.yml']
+    branches: [portfolio-walkthrough]
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ahmadsaif24/complaint-management-system
+          ref: ba869dff83a4fba46c712a55d2bd47f2239cd075
+          path: hub
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ahmadsaif24/InterportCargo-FleetPro
+          ref: 41f7097cd096a1ca558c2d46b9f3f2faca001555
+          path: fleet
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: hub/frontend
+        env:
+          REACT_APP_DEMO: 'true'
+          GENERATE_SOURCEMAP: 'false'
+          CI: 'false'
+      - run: pip install playwright pillow imageio-ffmpeg --break-system-packages
+      - name: Capture browser steps with local data
+        shell: python
+        run: |
+          import io, threading, functools, shutil
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          from playwright.sync_api import sync_playwright
+          from PIL import Image,ImageDraw,ImageFont
+          class SPA(SimpleHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path.startswith('/complaints'): self.path='/index.html'
+                  super().do_GET()
+          for port,path in [(8176,'.'),(8177,'fleet/demo'),(8178,'hub/frontend/build')]:
+              server=ThreadingHTTPServer(('127.0.0.1',port),functools.partial(SPA,directory=path))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+          pw=sync_playwright().start()
+          browser=pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+          p=browser.new_page(viewport={'width':1280,'height':720},device_scale_factor=1.5,reduced_motion='reduce')
+          p.set_default_timeout(8000)
+          p.on('pageerror',lambda e: print(str(e)))
+          import subprocess, math, imageio_ffmpeg
+          groups={}
+          frames=[]
+          def shot(label,target=None):
+              if target: target.scroll_into_view_if_needed()
+              p.wait_for_timeout(450)
+              im=Image.open(io.BytesIO(p.screenshot())).convert('RGB')
+              box=target.bounding_box() if target else None
+              frames.append((im,box))
+          def finish(name):
+              groups[name]=frames.copy()
+              frames.clear()
+          p.goto('http://127.0.0.1:8176/')
+          def page():
+              p.wait_for_timeout(600)
+              return Image.open(io.BytesIO(p.screenshot(full_page=True))).convert('RGB')
+          home=page()
+          project=p.locator('.card').first.bounding_box()['y']-26
+          p.goto('http://127.0.0.1:8176/#experience-tab')
+          cv=page()
+          def btn(text): return p.get_by_role('button',name=text,exact=True)
+          p.goto('http://127.0.0.1:8178/complaints')
+          p.wait_for_timeout(700)
+          print(p.locator('body').inner_text()[:600])
+          add=btn('Add new complaint')
+          shot('Start a new complaint',add)
+          add.click()
+          p.get_by_placeholder('Subject',exact=True).fill('Study room projector will not start')
+          p.locator('form textarea').fill('The projector in study room 204 has no power.')
+          p.locator('form select').first.select_option(label='Facilities')
+          shot('Describe the issue and choose a category',btn('Submit'))
+          btn('Submit').click()
+          p.get_by_text('Complaint submitted successfully!',exact=False).first.wait_for()
+          p.wait_for_timeout(500)
+          edit=p.locator('button[title="Edit"]').first
+          shot('Find the new complaint and open Edit',edit)
+          edit.click()
+          text=p.locator('form textarea')
+          assert 'projector' in text.input_value()
+          text.fill('Room 204 projector has no power. The wall switch is on and the cable is connected.')
+          shot('Add troubleshooting details',text)
+          shot('Save the updated complaint',btn('Save Changes'))
+          btn('Save Changes').click()
+          text.wait_for(state='hidden')
+          shot('Track the complaint by its reference number')
+          finish('complaint-hub')
+          p.goto('http://127.0.0.1:8177/#dashboard')
+          shot('Open the customer dashboard')
+          p.goto('http://127.0.0.1:8177/#new')
+          for field,value in [('SourceLocation','Lytton'),('DestinationLocation','Toowoomba'),('PackageNature','Pallets of floor tiles')]:
+              p.locator('#'+field).fill(value)
+          shot('Enter the route and cargo details',p.locator('#PackageNature'))
+          shot('Save a draft before confirming quantities',btn('Save Draft'))
+          btn('Save Draft').click()
+          p.wait_for_url('**/#dashboard')
+          shot('Return to the saved request')
+          p.goto('http://127.0.0.1:8177/#request/106')
+          count=p.locator('#NumberOfContainers')
+          count.fill('3')
+          shot('Update the order to three containers',count)
+          shot('Submit the quotation request',btn('Create Quotation Request'))
+          btn('Create Quotation Request').click()
+          p.wait_for_url('**/#dashboard')
+          shot('The request is ready for staff review')
+          finish('fleetpro')
+          browser.close()
+          ff=imageio_ffmpeg.get_ffmpeg_exe()
+          pipe=subprocess.Popen([ff,'-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r','24','-i','-','-vcodec','libx264','-preset','veryfast','-crf','15','-pix_fmt','yuv420p','-movflags','+faststart','Ahmad-Saif-Portfolio.mp4'],stdin=subprocess.PIPE)
+          font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',34)
+          last=None
+          def scene(pair,title,seconds,y=0,end=None,start=.2,length=1.2,fade=0):
+              global last
+              im,box=pair
+              im=im.resize((1728,round(im.height*.9)),Image.Resampling.LANCZOS)
+              n=round(seconds*24)
+              for i in range(n):
+                  t=min(1,max(0,(i/24-start)/length))
+                  top=round(1.35*(y+(0 if end is None else end-y)*(.5-.5*math.cos(math.pi*t))))
+                  top=min(top,im.height-972)
+                  frame=Image.new('RGB',(1920,1080),'#192329')
+                  frame.paste(im.crop((0,top,1728,top+972)),(96,85))
+                  d=ImageDraw.Draw(frame)
+                  d.ellipse((97,35,112,50),'#ff632e')
+                  d.text((134,42),title,font=font,fill='white',anchor='lm')
+                  d.text((1824,42),'ahmadsaif24.github.io',font=font,fill='#ff996c',anchor='rm')
+                  if box:
+                      k=.5+.5*math.cos(math.pi*min(1,max(0,(i-n+23)/17)))
+                      x=96+round((box['x']+.6*box['width'])*1.35+110*k)
+                      v=85+round((box['y']+.54*box['height'])*1.35-85*k)
+                      if i>=n-6:
+                          r=12+4*(i-n+6)
+                          d.ellipse((x-r,v-r,x+r,v+r),outline='#ff632e',width=4)
+                      d.polygon([(x+a,v+b) for a,b in [(0,0),(4,34),(12,26),(20,40),(27,36),(19,23),(32,22),(0,0)]],fill='#192329',outline='white',width=2)
+                  if i<fade:frame=Image.blend(last,frame,(i+1)/fade)
+                  pipe.stdin.write(frame.tobytes())
+              last=frame
+          f=groups['fleetpro']
+          c=groups['complaint-hub']
+          scene((home,None),'Software Engineer   /   Brisbane',2.7)
+          scene((home,None),'Selected projects',3.5,0,project,0,1.35)
+          scene(f[0],'FleetPro   /   Customer dashboard',1.65,fade=6)
+          scene(f[2],'FleetPro   /   Save a freight request',1.9)
+          scene(f[3],'FleetPro   /   Request saved',1.3)
+          scene(f[5],'FleetPro   /   Submit the updated request',1.8)
+          scene(f[6],'FleetPro   /   Ready for staff review',1.6)
+          scene(c[0],'Complaint Hub   /   Customer dashboard',1.65,fade=6)
+          scene(c[1],'Complaint Hub   /   Report an issue',1.9)
+          scene(c[2],'Complaint Hub   /   Reopen the form',1.4)
+          scene(c[4],'Complaint Hub   /   Save extra details',1.5)
+          scene(c[5],'Complaint Hub   /   Track by reference number',1.45)
+          scene((cv,None),'Technical skills and experience',4,420,1130,1,1.85,6)
+          scene((home,None),'Open to opportunities in Brisbane',2.85,fade=8)
+          pipe.stdin.close()
+          assert pipe.wait()==0
+          subprocess.run([ff,'-v','error','-xerror','-i','Ahmad-Saif-Portfolio.mp4','-f','null','-'],check=True)
+          reader=imageio_ffmpeg.read_frames('Ahmad-Saif-Portfolio.mp4')
+          meta=next(reader)
+          print(meta)
+          assert meta['size']==(1920,1080) and 25<=meta['duration']<=30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ahmad-Saif-Portfolio
+          path: Ahmad-Saif-Portfolio.mp4
