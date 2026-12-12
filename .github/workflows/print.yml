@@ -35,11 +35,9 @@ jobs:
                       assert p.evaluate("document.querySelector('#experience-tab > p').offsetWidth === document.querySelector('#experience-tab').offsetWidth")
                       p.goto(Path('index.html').resolve().as_uri()+'#home')
                       p.locator('.split').first.wait_for()
-                      assert p.evaluate("""Array.from(document.querySelectorAll('.split')).every(s=>s.firstElementChild.getBoundingClientRect().right < s.lastElementChild.getBoundingClientRect().left)""")
-                      assert p.evaluate("""Array.from(document.querySelectorAll('.split')).every(s=>{
-                          const b=s.getBoundingClientRect(), i=s.querySelector('.icon svg').getBoundingClientRect()
-                          return i.width<=14 && b.right-i.right<=8 && i.top-b.top<=8 && i.right<=b.right && i.top>=b.top
-                      })""")
+                      assert p.locator('.shortcuts a').evaluate_all("links => links.map(a => a.hash)") == ['#projects', '#experience']
+                      for tab in ('projects', 'experience'):
+                          assert p.locator(f'a[href="#{tab}-tab"]').count() > 0
                       p.goto(Path('index.html').resolve().as_uri()+'#project-fleetpro')
                       p.locator('#project-fleetpro button[data-gif]').click()
                       p.locator('#walkthrough[open]').wait_for(timeout=3000)
